@@ -43,6 +43,10 @@
       "types": "./src/savedViews.ts",
       "default": "./src/savedViews.ts"
     },
+    "./sidebar-organization": {
+      "types": "./src/sidebarOrganization.ts",
+      "default": "./src/sidebarOrganization.ts"
+    },
     "./composerThreadItems": {
       "types": "./src/composerThreadItems.ts",
       "default": "./src/composerThreadItems.ts"

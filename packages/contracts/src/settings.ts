@@ -30,6 +30,10 @@ import { containsSecretReference, SettingsSecretValue } from "./settingsSecretVa
 import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
+  DEFAULT_SIDEBAR_ORGANIZATION,
+  SidebarOrganizationSettings,
+} from "./sidebarOrganization.ts";
+import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
@@ -1693,6 +1697,10 @@ export const ServerSettings = Schema.Struct({
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Default-sidebar Spaces, Thread Groups, and Tag section definitions. */
+  sidebarOrganization: SidebarOrganizationSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_ORGANIZATION)),
+  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2093,6 +2101,7 @@ export const ServerSettingsPatch = Schema.Struct({
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  sidebarOrganization: Schema.optionalKey(SidebarOrganizationSettings),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
