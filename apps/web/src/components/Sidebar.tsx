@@ -140,7 +140,19 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import {
+  useClientSettings,
+  usePrimarySettings,
+  useUpdatePrimarySettings,
+} from "../hooks/useSettings";
+import {
+  DEFAULT_SIDEBAR_ORGANIZATION,
+  EMPTY_SIDEBAR_FILTER,
+  type SidebarFilter,
+  type SidebarSpace,
+} from "@t3tools/contracts";
+import { SidebarSpacesBar } from "./sidebar/SidebarSpacesBar";
+import { SidebarFilterViewBar } from "./sidebar/SidebarFilterViewBar";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -1067,6 +1079,81 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const sidebarOrganization = usePrimarySettings(
+    (settings) => settings.sidebarOrganization ?? DEFAULT_SIDEBAR_ORGANIZATION,
+  );
+  const updatePrimarySettings = useUpdatePrimarySettings();
+  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
+  const [startingFromSpaceId, setStartingFromSpaceId] = useState<string | null>(null);
+  const [temporaryFilterOverride, setTemporaryFilterOverride] = useState<SidebarFilter | null>(
+    null,
+  );
+  const activeSpace =
+    sidebarOrganization.spaces.find((space) => space.id === activeSpaceId) ?? null;
+  const effectiveSidebarFilter =
+    temporaryFilterOverride ?? activeSpace?.filter ?? EMPTY_SIDEBAR_FILTER;
+
+  const availableSidebarTags = [
+    ...new Set([
+      ...sidebarOrganization.tagDefinitions.map((def) => def.name),
+      ...sidebarOrganization.spaces.flatMap((space) => [
+        ...space.filter.includeTags,
+        ...space.filter.excludeTags,
+      ]),
+      ...sidebarOrganization.threadGroups.flatMap((group) => group.tags),
+    ]),
+  ].toSorted();
+
+  const handleSelectSpace = (spaceId: string | null) => {
+    setActiveSpaceId(spaceId);
+    setStartingFromSpaceId(spaceId);
+    setTemporaryFilterOverride(null);
+    const nextSpace = sidebarOrganization.spaces.find((space) => space.id === spaceId) ?? null;
+    setPersistedProjectScopeKeys(nextSpace ? [...nextSpace.filter.projectIds] : []);
+  };
+
+  const handleChangeStartingFromSpace = (spaceId: string | null) => {
+    setStartingFromSpaceId(spaceId);
+    const baseSpace = sidebarOrganization.spaces.find((space) => space.id === spaceId) ?? null;
+    const nextFilter = baseSpace ? baseSpace.filter : EMPTY_SIDEBAR_FILTER;
+    setTemporaryFilterOverride(nextFilter);
+    setPersistedProjectScopeKeys([...nextFilter.projectIds]);
+  };
+
+  const handleChangeTemporaryFilter = (filter: SidebarFilter) => {
+    setTemporaryFilterOverride(filter);
+    setPersistedProjectScopeKeys([...filter.projectIds]);
+  };
+
+  const handleSaveSpace = (space: SidebarSpace) => {
+    const exists = sidebarOrganization.spaces.some((existing) => existing.id === space.id);
+    const nextSpaces = exists
+      ? sidebarOrganization.spaces.map((existing) => (existing.id === space.id ? space : existing))
+      : [...sidebarOrganization.spaces, space];
+    void updatePrimarySettings.mutate({
+      sidebarOrganization: {
+        ...sidebarOrganization,
+        spaces: nextSpaces,
+      },
+    });
+    if (activeSpaceId === space.id) {
+      setTemporaryFilterOverride(null);
+      setPersistedProjectScopeKeys([...space.filter.projectIds]);
+    }
+  };
+
+  const handleDeleteSpace = (spaceId: string) => {
+    const nextSpaces = sidebarOrganization.spaces.filter((existing) => existing.id !== spaceId);
+    void updatePrimarySettings.mutate({
+      sidebarOrganization: {
+        ...sidebarOrganization,
+        spaces: nextSpaces,
+      },
+    });
+    if (activeSpaceId === spaceId) {
+      handleSelectSpace(null);
+    }
+  };
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -3253,6 +3340,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            {!boringSidebarEnabled ? (
+              <SidebarFilterViewBar
+                spaces={sidebarOrganization.spaces}
+                activeSpace={activeSpace}
+                startingFromSpaceId={startingFromSpaceId}
+                effectiveFilter={effectiveSidebarFilter}
+                projects={projectGroups.map((project) => ({
+                  key: project.projectKey,
+                  label: project.displayName,
+                }))}
+                availableTags={availableSidebarTags}
+                onChangeStartingFromSpace={handleChangeStartingFromSpace}
+                onChangeFilter={handleChangeTemporaryFilter}
+                onResetToActiveSpace={() => handleSelectSpace(activeSpaceId)}
+                onUpdateActiveSpaceFilter={() => {
+                  if (!activeSpace) return;
+                  handleSaveSpace({ ...activeSpace, filter: effectiveSidebarFilter });
+                }}
+                onSaveAsNewSpace={(name, emoji) => {
+                  const created: SidebarSpace = {
+                    id: `space-${crypto.randomUUID().slice(0, 8)}`,
+                    name,
+                    emoji,
+                    filter: effectiveSidebarFilter,
+                    order: sidebarOrganization.spaces.length,
+                  };
+                  handleSaveSpace(created);
+                  setActiveSpaceId(created.id);
+                  setStartingFromSpaceId(created.id);
+                  setTemporaryFilterOverride(null);
+                }}
+              />
+            ) : null}
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
@@ -4015,6 +4135,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {!boringSidebarEnabled ? (
+        <SidebarSpacesBar
+          spaces={sidebarOrganization.spaces}
+          activeSpaceId={activeSpaceId}
+          projects={projectGroups.map((project) => ({
+            key: project.projectKey,
+            label: project.displayName,
+          }))}
+          availableTags={availableSidebarTags}
+          onSelectSpace={handleSelectSpace}
+          onSaveSpace={handleSaveSpace}
+          onDeleteSpace={handleDeleteSpace}
+        />
+      ) : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );
